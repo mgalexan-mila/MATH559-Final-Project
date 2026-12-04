@@ -52,6 +52,22 @@ def autocorrelation(samples, max_lag):
     return np.array([np.dot(x[: n - k], x[k:]) for k in range(max_lag + 1)]) / np.dot(x, x)
 
 
+def effective_sample_size(samples, max_lag=1000):
+    """
+    Effective sample size N_eff = N / (1 + 2 sum_{k>=1} rho(k)) (MCMC lecture notes).
+    The true autocorrelations are replaced by the sample ACF, and the sum is stopped at the first
+    lag where the sample autocorrelation becomes negative (beyond that the estimates are noise).
+    """
+    n = len(samples)
+    rho = autocorrelation(samples, min(max_lag, n - 2))
+    total = 0.0
+    for k in range(1, len(rho)):
+        if rho[k] < 0:
+            break
+        total += rho[k]
+    return n / (1 + 2 * total)
+
+
 if __name__ == "__main__":
     np.random.seed(559)
 

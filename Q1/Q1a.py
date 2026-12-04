@@ -1,25 +1,19 @@
 from pathlib import Path
 from scipy import stats, integrate
-from Q1.Q1_utils import f
+from Q1.Q1_utils import f, find_constant_f
 import numpy as np
+from scipy.special import gamma
 import matplotlib.pyplot as plt
 
 def find_M():
     """
     Find the rejection sampling constant M for the density function f and Gamma(1.5, 1) distribution
     """
-    # Define the target density function f
-    def target_density(x):
-        return f(x)
+    
+    # The rejection constant is the ratio of the normalization constants
 
-    # Define the proposal density function g (Gamma(1.5, 1))
-    def proposal_density(x):
-        return stats.gamma.pdf(x, a=1.5, scale=1)
-
-    # The maximum is analytically found as x -> 0
-
-    eps = 1e-10  # A small value to avoid division by zero
-    M = target_density(eps) / proposal_density(eps)
+    
+    M = find_constant_f() * gamma(1.5)
 
     return M
 
@@ -45,3 +39,6 @@ def rejection_sampling(n_samples):
     clean_samples = samples[~np.isnan(samples)]
 
     return samples, clean_samples
+
+if __name__ == "__main__":
+    print(find_M())

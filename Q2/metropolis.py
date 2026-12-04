@@ -1,6 +1,7 @@
 from pathlib import Path
 from Q2.posterior import posterior
 import numpy as np
+from scipy.stats import multivariate_normal
 import matplotlib.pyplot as plt
 from tqdm import tqdm
 
@@ -18,24 +19,24 @@ def hessian(f, x, h=1e-4):
             H[i, j] = (f(x + I[i] + I[j]) - f(x + I[i] - I[j]) - f(x - I[i] + I[j]) + f(x - I[i] - I[j])) / (4 * h ** 2)
     return H
 
-def metropolis(post, n_samples):
+def metropolis(post, n_samples, start=None):
     """
     Random-walk Metropolis for theta, started at the posterior mode, with
-    Normal(theta, 2.38^2 / 4 * Sigma) proposals where Sigma = (-Hessian at the mode)^-1.
+    Normal(theta, Sigma) proposals where Sigma = (-Hessian at the mode)^-1.
     The proposal is symmetric, so alpha = min(1, pi(z) / pi(theta)).
     Each theta is followed by a draw of sigma^2 | theta from its Inverse Gamma conditional.
+    start: optional initial theta (used for the multiple-chain diagnostics); defaults to the mode.
     """
     mode = post.post_mode()
     Sigma = np.linalg.inv(-hessian(post.log_post, mode))
-    L = np.linalg.cholesky(2.38 ** 2 / 4 * Sigma)
 
     samples = np.zeros((n_samples, 5))
-    theta = mode
+    theta = mode if start is None else np.asarray(start, dtype=float)
     n_accept = 0
 
     for i in tqdm(range(n_samples)):
         # Propose and accept / reject (on the log scale)
-        z = theta + L @ np.random.normal(size=4)
+        z = multivariate_normal(mean=theta, cov=Sigma).rvs()
         if np.log(np.random.uniform(0, 1)) < post.log_post(z) - post.log_post(theta):
             theta = z
             n_accept += 1
@@ -53,10 +54,26 @@ def autocorrelation(samples, max_lag):
     n = len(x)
     return np.array([np.dot(x[: n - k], x[k:]) for k in range(max_lag + 1)]) / np.dot(x, x)
 
+
+def effective_sample_size(samples, max_lag=1000):
+    """
+    Effective sample size N_eff = N / (1 + 2 sum_{k>=1} rho(k)) (MCMC lecture notes).
+    The true autocorrelations are replaced by the sample ACF, and the sum is stopped at the first
+    lag where the sample autocorrelation becomes negative (beyond that the estimates are noise).
+    """
+    n = len(samples)
+    rho = autocorrelation(samples, min(max_lag, n - 2))
+    total = 0.0
+    for k in range(1, len(rho)):
+        if rho[k] < 0:
+            break
+        total += rho[k]
+    return n / (1 + 2 * total)
+
 if __name__ == "__main__":
     np.random.seed(559)
 
-    N = 50_000
+    N = 10_000
     BURN_IN = 1_000
     THINNING = 20
     MAX_LAG = 50
@@ -68,6 +85,8 @@ if __name__ == "__main__":
     print("Acceptance rate:", acceptance_rate)
     print("Posterior mean:", samples.mean(axis=0))
     print("Posterior sd:  ", samples.std(axis=0))
+    print("Retained draws:", len(samples))
+    print("ESS:           ", [round(effective_sample_size(samples[:, k])) for k in range(5)])
 
     # Diagnostics: trace plot and ACF for each parameter
     fig, axes = plt.subplots(5, 2, figsize=(12, 11), layout='constrained')
